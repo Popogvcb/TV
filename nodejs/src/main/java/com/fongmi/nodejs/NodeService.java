@@ -76,10 +76,10 @@ public class NodeService extends ContextWrapper {
     }
 
     private int startRuntime(File indexFile, File configFile, File dataDir, int bridgePort, String token) throws IOException {
+        System.loadLibrary("nodebridge");
+        File library = new File(getApplicationInfo().nativeLibraryDir, "libnode.so");
+        if (!library.isFile()) throw new IOException("Bundled Node.js native library is missing");
         File bootstrap = extractBootstrap();
-        RuntimeModule.NODEJS.clean();
-        RuntimeModule.NODEJS.load(path -> System.load(path));
-        File library = RuntimeModule.NODEJS.getLoadedFile();
         String[] arguments = {
                 "node", bootstrap.getAbsolutePath(),
                 indexFile.getAbsolutePath(), configFile.getAbsolutePath(),
@@ -111,8 +111,9 @@ public class NodeService extends ContextWrapper {
 
     private File extractBootstrap() throws IOException {
         File target = new File(getFilesDir(), "nodejs/runtime/bootstrap-v1.js");
-        String bootstrap = RuntimeModule.NODEJS.readAsset("nodejs/bootstrap.js");
-        Path.writeAtomically(target, bootstrap.getBytes(StandardCharsets.UTF_8));
+        try (java.io.InputStream input = getAssets().open("nodejs/bootstrap.js")) {
+            Path.writeAtomically(target, Path.readOrThrow(input).getBytes(StandardCharsets.UTF_8));
+        }
         return target;
     }
 

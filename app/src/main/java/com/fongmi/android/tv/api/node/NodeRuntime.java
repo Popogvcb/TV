@@ -12,7 +12,6 @@ import com.fongmi.android.tv.utils.Notify;
 import com.github.catvod.crawler.SpiderDebug;
 import com.github.catvod.runtime.NodeRuntimeApi;
 import com.github.catvod.utils.Json;
-import com.github.catvod.utils.RuntimeModule;
 import com.github.catvod.utils.Task;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -48,7 +47,7 @@ public final class NodeRuntime implements NodeRuntimeApi.Callback {
     }
 
     public synchronized NodeRuntimeApi.Client client() {
-        if (client == null) client = RuntimeModule.NODEJS.entry(NodeRuntimeApi.class).create(App.get(), this);
+        if (client == null) client = new com.fongmi.nodejs.RuntimeEntry().create(App.get(), this);
         return client;
     }
 

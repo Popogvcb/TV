@@ -1,0 +1,38 @@
+name: Build embedded Node.js APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [nodejs-embedded]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android build components
+        run: sdkmanager "platforms;android-37" "build-tools;37.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
+      - name: Create temporary debug signing key
+        run: |
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/tv-debug.jks" -storepass android -keypass android -alias tvdebug -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=FongMi Debug, OU=Build, O=Local, L=Local, S=Local, C=US"
+          printf 'storeFile=%s\nkeyAlias=tvdebug\nkeyPassword=android\nstorePassword=android\n' "$RUNNER_TEMP/tv-debug.jks" > local.properties
+      - name: Build Leanback and Mobile APKs
+        run: ./gradlew --no-daemon assembleLeanbackDebug assembleMobileDebug
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: FongMi-TV-5.9.0-NodeJS-embedded-debug
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14

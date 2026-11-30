@@ -166,7 +166,6 @@ public final class NodeClient implements NodeRuntimeApi.Client {
 
     public synchronized String load(String source) throws Exception {
         checkLoadCanceled();
-        RuntimeModule.NODEJS.require();
         session++;
         cancelRequests();
         initializations.clear();
@@ -193,7 +192,6 @@ public final class NodeClient implements NodeRuntimeApi.Client {
 
     public synchronized void check() throws Exception {
         checkLoadCanceled();
-        RuntimeModule.NODEJS.require();
         if (bundle != null) {
             checkHealth();
             return;
@@ -415,8 +413,6 @@ public final class NodeClient implements NodeRuntimeApi.Client {
     }
 
     private void start(NodeBundle prepared) throws Exception {
-        RuntimeModule.NODEJS.require();
-        if (RuntimeModule.NODEJS.isRestartRequired()) throw new IOException("Node.js runtime changed; restart the app");
         checkLoadCanceled();
         cancelRequests();
         stopService();
@@ -475,7 +471,7 @@ public final class NodeClient implements NodeRuntimeApi.Client {
             synchronized (current) {
                 connection = null;
             }
-            if (current.stop()) RuntimeModule.NODEJS.recordStopped(current);
+            current.stop();
             return;
         }
         try {
@@ -524,7 +520,8 @@ public final class NodeClient implements NodeRuntimeApi.Client {
                 String path = Json.safeString(opt, "runtimePath");
                 try {
                     if (path.isEmpty()) throw new IOException("Node service did not report its runtime library");
-                    RuntimeModule.NODEJS.recordLoaded(new File(path), current);
+                    File bundled = new File(context.getApplicationInfo().nativeLibraryDir, "libnode.so").getCanonicalFile();
+                    if (!bundled.isFile() || !bundled.equals(new File(path).getCanonicalFile())) throw new IOException("Node service reported an unexpected runtime library");
                 } catch (IOException e) {
                     opt.addProperty("message", message(e));
                     return onError(opt);
@@ -630,7 +627,6 @@ public final class NodeClient implements NodeRuntimeApi.Client {
 
     private <T> T request(long session, String endpoint, RequestOperation<T> operation) throws Exception {
         RequestState state = snapshot(session);
-        RuntimeModule.NODEJS.require();
         checkCircuit();
         long start = System.currentTimeMillis();
         try {
@@ -795,7 +791,6 @@ public final class NodeClient implements NodeRuntimeApi.Client {
     }
 
     private synchronized RequestState recover(RequestState observed) throws Exception {
-        RuntimeModule.NODEJS.require();
         checkSession(observed);
         checkCircuit();
         if (generation != observed.generation() && !TextUtils.isEmpty(address)) return snapshot();
@@ -1012,7 +1007,6 @@ public final class NodeClient implements NodeRuntimeApi.Client {
             } catch (RemoteException e) {
                 stopped.countDown();
                 notifyLost("Node service died while binding");
-                RuntimeModule.NODEJS.recordStopped(this);
             } finally {
                 connected.countDown();
             }
@@ -1043,7 +1037,6 @@ public final class NodeClient implements NodeRuntimeApi.Client {
         public synchronized void binderDied() {
             stopped.countDown();
             notifyLost("Node service process died");
-            RuntimeModule.NODEJS.recordStopped(this);
         }
 
         private void notifyLost(String message) {

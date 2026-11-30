@@ -171,7 +171,6 @@ public enum RuntimeModule {
 
     private static RuntimeModule moduleForClass(String name) {
         if (name.startsWith("com.fongmi.chaquo.") || name.startsWith("com.chaquo.python.")) return PYTHON;
-        if (name.startsWith("com.fongmi.nodejs.")) return NODEJS;
         if (name.startsWith("com.fongmi.quickjs.") && !name.startsWith("com.fongmi.quickjs.host.")) return QUICKJS;
         if (name.startsWith("com.xunlei.downloadlib.")) return THUNDER;
         return null;

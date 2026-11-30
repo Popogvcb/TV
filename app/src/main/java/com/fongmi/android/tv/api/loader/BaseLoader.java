@@ -131,7 +131,6 @@ public class BaseLoader {
 
     public Spider getSpider(String key, String api, String ext, String jar) {
         if (isNode(api)) {
-            RuntimeModule.NODEJS.require();
             return nodeLoader.getSpider(key, api, ext);
         } else if (isPy(api)) {
             return getPyLoader().getSpider(key, api, ext);
@@ -156,7 +155,7 @@ public class BaseLoader {
     public void setRecent(String key, String api, String jar) {
         if (isNode(api)) return;
         if (isJs(api)) getJsLoader().setRecent(key);
-        else if (isPy(api)) getPyLoader().setRecent(key);
+        if (isPy(api)) getPyLoader().setRecent(key);
         else if (isCsp(api)) jarLoader.setRecent(Crypto.md5(jar));
     }
 
@@ -193,8 +192,7 @@ public class BaseLoader {
     }
 
     private void requireRuntime(String api) {
-        if (isNode(api)) RuntimeModule.NODEJS.require();
-        else if (isPy(api)) RuntimeModule.PYTHON.require();
+        if (isPy(api)) RuntimeModule.PYTHON.require();
         else if (isJs(api)) RuntimeModule.QUICKJS.require();
     }
 
