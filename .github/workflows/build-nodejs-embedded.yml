@@ -24,7 +24,7 @@ jobs:
         with:
           packages: platform-tools
       - name: Install Android build components
-        run: sdkmanager "platforms;android-37" "build-tools;37.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
+        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "cmake;3.22.1" "ndk;27.2.12479018" && ln -s "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
       - name: Create temporary debug signing key
         run: |
           keytool -genkeypair -v -keystore "$RUNNER_TEMP/tv-debug.jks" -storepass android -keypass android -alias tvdebug -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=FongMi Debug, OU=Build, O=Local, L=Local, S=Local, C=US"
