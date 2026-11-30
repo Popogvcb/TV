@@ -1,0 +1,223 @@
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -101,6 +101,7 @@
+ dependencies {
+     implementation fileTree(dir: "libs", include: ["*.aar"])
+     implementation project(':catvod')
++    implementation project(':nodejs')
+     implementation libs.appcompat
+     implementation libs.lifecycle.service
+     implementation libs.media
+--- a/app/src/main/java/com/fongmi/android/tv/api/node/NodeRuntime.java
++++ b/app/src/main/java/com/fongmi/android/tv/api/node/NodeRuntime.java
+@@ -12,7 +12,6 @@
+ import com.github.catvod.crawler.SpiderDebug;
+ import com.github.catvod.runtime.NodeRuntimeApi;
+ import com.github.catvod.utils.Json;
+-import com.github.catvod.utils.RuntimeModule;
+ import com.github.catvod.utils.Task;
+ import com.google.gson.JsonObject;
+ import com.google.gson.JsonParser;
+@@ -48,7 +47,7 @@
+     }
+ 
+     public synchronized NodeRuntimeApi.Client client() {
+-        if (client == null) client = RuntimeModule.NODEJS.entry(NodeRuntimeApi.class).create(App.get(), this);
++        if (client == null) client = new com.fongmi.nodejs.RuntimeEntry().create(App.get(), this);
+         return client;
+     }
+ 
+--- a/app/src/main/java/com/fongmi/android/tv/api/node/NodeService.java
++++ b/app/src/main/java/com/fongmi/android/tv/api/node/NodeService.java
+@@ -8,7 +8,6 @@
+ 
+ import com.github.catvod.Runtime;
+ import com.github.catvod.runtime.NodeRuntimeApi;
+-import com.github.catvod.utils.RuntimeModule;
+ 
+ public final class NodeService extends Service {
+ 
+@@ -30,7 +29,7 @@
+     private void start(Intent intent) {
+         if (intent != null && NodeRuntimeApi.SERVICE_ACTION.equals(intent.getAction()) && !started) {
+             started = true;
+-            RuntimeModule.NODEJS.entry(NodeRuntimeApi.class).startProcess(this, intent);
++            new com.fongmi.nodejs.RuntimeEntry().startProcess(this, intent);
+         }
+     }
+ 
+--- a/nodejs/src/main/java/com/fongmi/nodejs/NodeService.java
++++ b/nodejs/src/main/java/com/fongmi/nodejs/NodeService.java
+@@ -76,10 +76,10 @@
+     }
+ 
+     private int startRuntime(File indexFile, File configFile, File dataDir, int bridgePort, String token) throws IOException {
++        System.loadLibrary("nodebridge");
++        File library = new File(getApplicationInfo().nativeLibraryDir, "libnode.so");
++        if (!library.isFile()) throw new IOException("Bundled Node.js native library is missing");
+         File bootstrap = extractBootstrap();
+-        RuntimeModule.NODEJS.clean();
+-        RuntimeModule.NODEJS.load(path -> System.load(path));
+-        File library = RuntimeModule.NODEJS.getLoadedFile();
+         String[] arguments = {
+                 "node", bootstrap.getAbsolutePath(),
+                 indexFile.getAbsolutePath(), configFile.getAbsolutePath(),
+@@ -111,8 +111,9 @@
+ 
+     private File extractBootstrap() throws IOException {
+         File target = new File(getFilesDir(), "nodejs/runtime/bootstrap-v1.js");
+-        String bootstrap = RuntimeModule.NODEJS.readAsset("nodejs/bootstrap.js");
+-        Path.writeAtomically(target, bootstrap.getBytes(StandardCharsets.UTF_8));
++        try (java.io.InputStream input = getAssets().open("nodejs/bootstrap.js")) {
++            Path.writeAtomically(target, Path.readOrThrow(input).getBytes(StandardCharsets.UTF_8));
++        }
+         return target;
+     }
+ 
+--- a/nodejs/src/main/java/com/fongmi/nodejs/NodeClient.java
++++ b/nodejs/src/main/java/com/fongmi/nodejs/NodeClient.java
+@@ -166,7 +166,6 @@
+ 
+     public synchronized String load(String source) throws Exception {
+         checkLoadCanceled();
+-        RuntimeModule.NODEJS.require();
+         session++;
+         cancelRequests();
+         initializations.clear();
+@@ -193,7 +192,6 @@
+ 
+     public synchronized void check() throws Exception {
+         checkLoadCanceled();
+-        RuntimeModule.NODEJS.require();
+         if (bundle != null) {
+             checkHealth();
+             return;
+@@ -415,8 +413,6 @@
+     }
+ 
+     private void start(NodeBundle prepared) throws Exception {
+-        RuntimeModule.NODEJS.require();
+-        if (RuntimeModule.NODEJS.isRestartRequired()) throw new IOException("Node.js runtime changed; restart the app");
+         checkLoadCanceled();
+         cancelRequests();
+         stopService();
+@@ -475,7 +471,7 @@
+             synchronized (current) {
+                 connection = null;
+             }
+-            if (current.stop()) RuntimeModule.NODEJS.recordStopped(current);
++            current.stop();
+             return;
+         }
+         try {
+@@ -524,7 +520,8 @@
+                 String path = Json.safeString(opt, "runtimePath");
+                 try {
+                     if (path.isEmpty()) throw new IOException("Node service did not report its runtime library");
+-                    RuntimeModule.NODEJS.recordLoaded(new File(path), current);
++                    File bundled = new File(context.getApplicationInfo().nativeLibraryDir, "libnode.so").getCanonicalFile();
++                    if (!bundled.isFile() || !bundled.equals(new File(path).getCanonicalFile())) throw new IOException("Node service reported an unexpected runtime library");
+                 } catch (IOException e) {
+                     opt.addProperty("message", message(e));
+                     return onError(opt);
+@@ -630,7 +627,6 @@
+ 
+     private <T> T request(long session, String endpoint, RequestOperation<T> operation) throws Exception {
+         RequestState state = snapshot(session);
+-        RuntimeModule.NODEJS.require();
+         checkCircuit();
+         long start = System.currentTimeMillis();
+         try {
+@@ -795,7 +791,6 @@
+     }
+ 
+     private synchronized RequestState recover(RequestState observed) throws Exception {
+-        RuntimeModule.NODEJS.require();
+         checkSession(observed);
+         checkCircuit();
+         if (generation != observed.generation() && !TextUtils.isEmpty(address)) return snapshot();
+@@ -1012,7 +1007,6 @@
+             } catch (RemoteException e) {
+                 stopped.countDown();
+                 notifyLost("Node service died while binding");
+-                RuntimeModule.NODEJS.recordStopped(this);
+             } finally {
+                 connected.countDown();
+             }
+@@ -1043,7 +1037,6 @@
+         public synchronized void binderDied() {
+             stopped.countDown();
+             notifyLost("Node service process died");
+-            RuntimeModule.NODEJS.recordStopped(this);
+         }
+ 
+         private void notifyLost(String message) {
+--- a/app/src/main/java/com/fongmi/android/tv/api/loader/BaseLoader.java
++++ b/app/src/main/java/com/fongmi/android/tv/api/loader/BaseLoader.java
+@@ -131,7 +131,6 @@
+ 
+     public Spider getSpider(String key, String api, String ext, String jar) {
+         if (isNode(api)) {
+-            RuntimeModule.NODEJS.require();
+             return nodeLoader.getSpider(key, api, ext);
+         } else if (isPy(api)) {
+             return getPyLoader().getSpider(key, api, ext);
+@@ -193,7 +192,6 @@
+     }
+ 
+     private void requireRuntime(String api) {
+-        if (isNode(api)) RuntimeModule.NODEJS.require();
+         else if (isPy(api)) RuntimeModule.PYTHON.require();
+         else if (isJs(api)) RuntimeModule.QUICKJS.require();
+     }
+--- a/catvod/src/main/java/com/github/catvod/utils/RuntimeModule.java
++++ b/catvod/src/main/java/com/github/catvod/utils/RuntimeModule.java
+@@ -171,7 +171,6 @@
+ 
+     private static RuntimeModule moduleForClass(String name) {
+         if (name.startsWith("com.fongmi.chaquo.") || name.startsWith("com.chaquo.python.")) return PYTHON;
+-        if (name.startsWith("com.fongmi.nodejs.")) return NODEJS;
+         if (name.startsWith("com.fongmi.quickjs.") && !name.startsWith("com.fongmi.quickjs.host.")) return QUICKJS;
+         if (name.startsWith("com.xunlei.downloadlib.")) return THUNDER;
+         return null;
+--- /dev/null
++++ b/.github/workflows/build-nodejs-embedded.yml
+@@ -0,0 +1,38 @@
++name: Build embedded Node.js APK
++
++on:
++  workflow_dispatch:
++  push:
++    branches: [nodejs-embedded]
++
++permissions:
++  contents: read
++
++jobs:
++  build:
++    runs-on: ubuntu-latest
++    steps:
++      - name: Checkout
++        uses: actions/checkout@v4
++      - name: Set up Java 21
++        uses: actions/setup-java@v4
++        with:
++          distribution: temurin
++          java-version: '21'
++      - name: Set up Android SDK
++        uses: android-actions/setup-android@v3
++      - name: Install Android build components
++        run: sdkmanager "platforms;android-37" "build-tools;37.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
++      - name: Create temporary debug signing key
++        run: |
++          keytool -genkeypair -v -keystore "$RUNNER_TEMP/tv-debug.jks" -storepass android -keypass android -alias tvdebug -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=FongMi Debug, OU=Build, O=Local, L=Local, S=Local, C=US"
++          printf 'storeFile=%s\nkeyAlias=tvdebug\nkeyPassword=android\nstorePassword=android\n' "$RUNNER_TEMP/tv-debug.jks" > local.properties
++      - name: Build Leanback and Mobile APKs
++        run: ./gradlew --no-daemon assembleLeanbackDebug assembleMobileDebug
++      - name: Upload APKs
++        uses: actions/upload-artifact@v4
++        with:
++          name: FongMi-TV-5.9.0-NodeJS-embedded-debug
++          path: app/build/outputs/apk/**/*.apk
++          if-no-files-found: error
++          retention-days: 14
